@@ -68,7 +68,7 @@ CPU 每帧只更新几个 uniform。针叶、彩带、球饰、顶星、礼物�
 | `1` `2` `3` `4` | 切换四种形态 |
 | `C` | 循环切换配色 |
 | `R` | 重播入场动画（顶星升起 → 双螺旋彩带生长 → 六万粒子绽放） |
-| `G` | 手势控制（调用 MediaPipe Hands，需要联网加载模型） |
+| `G` | 手势控制（需要摄像头 + http(s) 环境，见下方说明） |
 | `P` | 打开/关闭相册面板 |
 | `H` | 隐藏全部 UI，只看画面 |
 | `←` `→` | 相册聚焦时切换照片 |
@@ -80,19 +80,55 @@ CPU 每帧只更新几个 uniform。针叶、彩带、球饰、顶星、礼物�
 
 ---
 
+## 手势控制（手控）为什么在本地打不开
+
+点右上角 🎥 或按 `G` 会启动摄像头 + MediaPipe Hands，用手掌实时操控：
+
+| 手势 | 效果 |
+| --- | --- |
+| 🖐 张开手掌 | 圣诞雪晶绽放 |
+| ✊ 握拳 | 汇聚回圣诞树 |
+| 🤏 捏合 | 放大照片 / 触发星爆 |
+| 👋 移动手掌 | 旋转视角、拨动星尘 |
+
+**它需要「安全上下文」才能调摄像头**。浏览器（Chrome 95+ / Edge）直接双击 `file://` 打开的 HTML
+**不允许**调用 `navigator.mediaDevices`，会抛 `NotAllowedError` 或干脆返回 `undefined` ——
+这是浏览器的硬策略，不是功能被删了。所以：
+
+| 打开方式 | 手控 |
+| --- | --- |
+| 双击 `index.html`（`file://`） | ❌ 浏览器禁止摄像头 |
+| 运行 `start-local.bat`（Windows）/ `start-local.sh`（macOS·Linux） | ✅ 走 `http://localhost`，正常 |
+| 在线版 <https://hwescon.github.io/noel-lumiere/> | ✅ 直接可用（https） |
+
+仓库里带了一键启动脚本，需要本机装了 Python 3：
+
+```bash
+# Windows：双击 start-local.bat
+# macOS / Linux：
+./start-local.sh
+```
+
+它会起一个 `http://localhost:8000` 的静态服务器并自动开浏览器，摄像头权限就正常了。
+
+模型文件（`hands.js` + wasm + tflite）从 CDN 按顺序尝试：
+本地 `./hands/` → jsdelivr → fastly → unpkg，任何一个通就能用。
+启动失败时页面会用中文明确告诉你失败原因（权限被拒 / 没有摄像头 / 模型下载失败 / 本地文件被禁止），
+不再是一句含糊的“启动失败”。
+
 ## 快速开始
 
 **方式一：直接下载**
 下载 [`index.html`](https://github.com/Hwescon/noel-lumiere/raw/main/index.html)，
-双击用 Chrome / Edge / Firefox / Safari 打开。
+双击用 Chrome / Edge / Firefox / Safari 打开。**（想看手控请用方式二或方式三）**
 
 **方式二：克隆**
 
 ```bash
 git clone https://github.com/Hwescon/noel-lumiere.git
 cd noel-lumiere
-# 直接打开 index.html，或起一个本地服务器
-python -m http.server 8000
+# Windows 双击 start-local.bat；或：
+python3 -m http.server 8000   # 然后打开 http://localhost:8000/index.html
 ```
 
 **方式三：在线体验**

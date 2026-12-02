@@ -2624,9 +2624,9 @@
 
   autoRotateBtn.classList.add('active');
   let toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, ms) {
     toastEl.textContent = msg; toastEl.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms || 2400);
   }
   let hintDimmed = false;
   function dimHint() { if (hintDimmed) return; hintDimmed = true; hintText.classList.add('dimmed'); }
@@ -3356,6 +3356,28 @@
   const gCtx = gestureCanvas.getContext('2d');
 
   let gestureActive = false, gestureStream = null, mpHands = null, gestureBusy = false;
+
+  // 手势运行时的加载顺序：本地 hands/ 目录优先，其次多个 CDN 依次兜底
+  const MP_BASES = [
+    './hands',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/hands',
+    'https://fastly.jsdelivr.net/npm/@mediapipe/hands',
+    'https://unpkg.com/@mediapipe/hands'
+  ];
+  let mpBase = null;
+
+  async function ensureHandsRuntime() {
+    if (window.Hands && mpBase) return mpBase;
+    for (let i = 0; i < MP_BASES.length; i++) {
+      const base = MP_BASES[i];
+      try {
+        gestureStatus.textContent = '正在加载手势模型 ' + (i + 1) + '/' + MP_BASES.length + '…';
+        await loadScriptOnce(base + '/hands.js');
+        if (window.Hands) { mpBase = base; return base; }
+      } catch (_) { /* 这个源不通，试下一个 */ }
+    }
+    throw new Error('MP_LOAD_FAILED');
+  }
   let lastGestureName = 'IDLE', lastGestureSwitch = 0, lastHandX = null, lastHandY = null;
 
   function loadScriptOnce(src) {
@@ -3484,14 +3506,20 @@
     try {
       gestureBtn.classList.add('active');
       gesturePip.classList.add('open');
-      gestureStatus.textContent = '正在加载手势模型...';
-      await loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
-      if (!window.Hands) throw new Error('MediaPipe Hands unavailable');
+      gestureStatus.textContent = '正在请求摄像头…';
+
+      const isFile = location.protocol === 'file:';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error(isFile ? 'FILE_NO_CAMERA' : 'NO_MEDIA_API');
+      }
+
       gestureStream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' } });
       gestureVideo.srcObject = gestureStream;
       await gestureVideo.play();
+
+      const base = await ensureHandsRuntime();
       if (!mpHands) {
-        mpHands = new window.Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+        mpHands = new window.Hands({ locateFile: f => base + '/' + f });
         mpHands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.55, minTrackingConfidence: 0.5 });
         mpHands.onResults(onHandsResults);
       }
@@ -3501,9 +3529,33 @@
       gestureLoop();
     } catch (e) {
       gestureActive = false;
+      if (gestureStream) { gestureStream.getTracks().forEach(t => t.stop()); gestureStream = null; }
+      gestureVideo.srcObject = null;
       gesturePip.classList.remove('open');
       gestureBtn.classList.remove('active');
-      showToast('手势启动失败：请允许摄像头权限并确保联网加载模型');
+      const isFile = location.protocol === 'file:';
+      const name = (e && e.name) || '';
+      const code = (e && e.message) || '';
+      let msg;
+      if (code === 'FILE_NO_CAMERA' || code === 'NO_MEDIA_API') {
+        msg = '浏览器不允许本地文件调用摄像头：部署到 https，或运行仓库里的 start-local.bat 用 localhost 打开';
+      } else if (code === 'MP_LOAD_FAILED') {
+        msg = '手势模型下载失败（网络不通）：请检查网络，或用带 hands/ 目录的完整下载包';
+      } else if (name === 'NotAllowedError' || name === 'SecurityError') {
+        msg = isFile
+          ? '本地双击打开时浏览器不给摄像头权限：请用 localhost 或在线版打开'
+          : '摄像头权限被拒绝：点地址栏的摄像头图标允许后重试';
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        msg = '没有检测到摄像头';
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        msg = '摄像头正被其它程序占用';
+      } else if (name === 'OverconstrainedError') {
+        msg = '摄像头不支持所需分辨率';
+      } else {
+        msg = '手势启动失败：' + (name || code || '未知错误');
+      }
+      gestureStatus.textContent = msg;
+      showToast(msg, 6000);
     }
   }
   gestureBtn.addEventListener('click', toggleGesture);
